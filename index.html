@@ -266,7 +266,47 @@ button,a{touch-action:manipulation}
 <textarea id="anote" rows="3" placeholder="For example: add one more pulling exercise" value="{{AssessView_note}}" onChange="{{AssessView_notex}}" style="box-sizing: border-box; width: 100%; min-height: 56px; padding: 0 16px; border: 2px solid #85789A; border-radius: 16px; color: #24133A; background: #FFFFFF; padding: 12px 16px; font: 400 16px/1.45 Figtree, sans-serif; resize: vertical"></textarea>
 <p style="margin: 6px 0 20px; font-size: 15px; color: #65597A">Only you see your marks and this note.</p>
 <div style="margin-top: auto"><button type="button" onClick="{{AssessView_up}}" style="min-height: 56px; border: 0; border-radius: 16px; background: #F37052; color: #24133A; font: 600 18px Figtree, sans-serif; cursor: pointer; width: 100%">Update plans</button></div></div></div></template>
-<script src="runtime.js"></script>
+<script>
+// Fills {{name}} placeholders in a template from renderVals(), and updates only what changed.
+class DCLogic {
+  setState(o) {
+    this.state = Object.assign(this.state || {}, o);
+    if (this.queued || !this.draw) return;
+    this.queued = true;
+    queueMicrotask(() => { this.queued = false; this.draw(); });
+  }
+}
+function mount(app, template, root) {
+  const HOLE = /\{\{\s*(\w+)\s*\}\}/g, binds = [];
+  let vals = {};
+  const view = template.content.cloneNode(true), walk = document.createTreeWalker(view, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const n = walk.currentNode;
+    if (n.nodeType === 3) { if (n.data.includes('{{')) binds.push({ n, t: n.data }); continue; }
+    for (const a of [...n.attributes]) {
+      if (!a.value.includes('{{')) continue;
+      if (a.name.startsWith('on')) {
+        const key = a.value.replace(/[{}\s]/g, '');
+        n.removeAttribute(a.name);
+        n.addEventListener(a.name === 'onchange' ? 'input' : a.name.slice(2), e => vals[key] && vals[key](e));
+      } else binds.push({ n, a: a.name, t: a.value });
+    }
+  }
+  app.draw = () => {
+    vals = app.renderVals();
+    for (const b of binds) {
+      const x = b.t.replace(HOLE, (_, k) => vals[k] ?? '');
+      if (x === b.last) continue;
+      b.last = x;
+      if (!b.a) b.n.data = x;
+      else { b.n.setAttribute(b.a, x); if (b.a === 'value' && b.n.value !== x) b.n.value = x; }
+    }
+    if (app.after) app.after();
+  };
+  app.draw();
+  root.append(view);
+}
+</script>
 <script>
 class Climber extends DCLogic {
 cur = 's'; bag = {}; sel = 2; mins = -1;
@@ -616,6 +656,69 @@ v['go' + n] = () => this.go(n);
 return v; }
 }
 </script>
-<script src="demo.js"></script>
+<script>
+// Demo only: picks a side, saves the climber's progress on this device, plays YouTube videos.
+const KEY = 'vertex-demo', $ = id => document.getElementById(id), apps = {};
+
+function restore(a) {
+  a.load('s');
+  try {
+    let s = JSON.parse(localStorage.getItem(KEY));
+    if (!s) return;
+    if (s.d) s = { cur: 's', l: s.warm.l, bag: { s: { ...s, warm: s.warm.d } } }; // saved before Power Day existed
+    for (const k in s.bag) { const c = s.bag[k].clk; if (c && c.t && c.a + (Date.now() - c.t) / 1000 > 10800) s.bag[k].clk = null; } // left running for over 3 hours
+    a.S.Warmup.state.l = s.l; a.sel = s.sel ?? 2; a.bag = s.bag; a.load(s.cur, s.bag[s.cur]);
+  } catch (e) { a.bag = {}; a.load('s'); /* no storage, or a broken save: start fresh */ }
+}
+function save(a) {
+  try { localStorage.setItem(KEY, JSON.stringify({ cur: a.cur, sel: a.sel, l: a.S.Warmup.state.l, bag: { ...a.bag, [a.cur]: a.keep() } })); } catch (e) { /* private mode */ }
+}
+let lock = null;
+async function awake(on) { // keep the screen on while a session runs
+  if (!navigator.wakeLock) return;
+  try {
+    if (on && !lock) { lock = 'asking'; lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); }
+    else if (!on && lock && lock.release) { const l = lock; lock = null; await l.release(); }
+  } catch (e) { lock = null; }
+}
+let playing = '';
+function video(a) {
+  const x = a.S.Exercise, id = a.at === 'Exercise' && x.state.v >= 0 && !x.state.bye ? x.renderVals().vid : '';
+  if (id === playing) return;
+  playing = id;
+  $('yt').replaceChildren();
+  if (!id) return;
+  $('yt').closest('.scr').scrollTop = 0;
+  const f = document.createElement('iframe');
+  f.src = 'https://www.youtube-nocookie.com/embed/' + id + '?playsinline=1&rel=0&autoplay=1';
+  f.title = 'Exercise video'; f.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture'; f.allowFullscreen = true;
+  f.referrerPolicy = 'strict-origin-when-cross-origin';
+  $('yt').append(f);
+}
+function open(side) {
+  if (apps[side]) return apps[side];
+  const a = apps[side] = side === 'climber' ? new Climber() : side === 'new' ? new Newcomer() : new Coach(), go = a.go.bind(a);
+  a.move = k => { go(k); const el = $(side).querySelectorAll('.scr')[Object.keys(a.S).indexOf(k)]; if (el) el.scrollTop = 0; };
+  a.go = k => { if (k !== a.at) history.pushState({ side, k }, '', '#' + side); a.move(k); };
+  if (side === 'climber') {
+    restore(a);
+    a.after = () => { save(a); awake(!!(a.clk && a.clk.t)); if ($('yt')) video(a); };
+    const sv = a.S.Done.renderVals.bind(a.S.Done);
+    a.S.Done.renderVals = () => { const v = sv(), f = v.sv; v.sv = () => { a.day = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', ''); f(); }; return v; };
+  }
+  mount(a, $('t-' + side), $(side));
+  if (a.componentDidMount) a.componentDidMount();
+  return a;
+}
+function route(state) {
+  const side = location.hash.slice(1) || 'start', known = ['start', 'new', 'climber', 'coach'].includes(side) ? side : 'start';
+  for (const id of ['start', 'new', 'climber', 'coach']) $(id).hidden = id !== known;
+  if (known !== 'start') { const a = open(known); a.move(state && state.k || (known === 'coach' ? 'CoachHome' : 'Plan')); }
+}
+window.addEventListener('popstate', e => route(e.state));
+document.addEventListener('visibilitychange', () => { const a = apps.climber; if (a && !document.hidden) awake(!!(a.clk && a.clk.t)); });
+$('reset').addEventListener('click', () => { try { localStorage.removeItem(KEY); } catch (e) {} delete apps.climber; delete apps.coach; location.replace(location.pathname); });
+route(history.state);
+</script>
 </body>
 </html>
