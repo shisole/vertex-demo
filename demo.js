@@ -38,7 +38,7 @@ function video(a) {
 }
 function open(side) {
   if (apps[side]) return apps[side];
-  const a = apps[side] = side === 'climber' ? new Climber() : new Coach(), go = a.go.bind(a);
+  const a = apps[side] = side === 'climber' ? new Climber() : side === 'new' ? new Newcomer() : new Coach(), go = a.go.bind(a);
   a.move = k => { go(k); const el = $(side).querySelectorAll('.scr')[Object.keys(a.S).indexOf(k)]; if (el) el.scrollTop = 0; };
   a.go = k => { if (k !== a.at) history.pushState({ side, k }, '', '#' + side); a.move(k); };
   if (side === 'climber') {
@@ -54,7 +54,7 @@ function open(side) {
 function route(state) {
   const side = location.hash.slice(1) || 'start', known = ['start', 'new', 'climber', 'coach'].includes(side) ? side : 'start';
   for (const id of ['start', 'new', 'climber', 'coach']) $(id).hidden = id !== known;
-  if (known === 'climber' || known === 'coach') { const a = open(known); a.move(state && state.k || (known === 'climber' ? 'Plan' : 'CoachHome')); }
+  if (known !== 'start') { const a = open(known); a.move(state && state.k || (known === 'coach' ? 'CoachHome' : 'Plan')); }
 }
 window.addEventListener('popstate', e => route(e.state));
 document.addEventListener('visibilitychange', () => { const a = apps.climber; if (a && !document.hidden) awake(!!(a.clk && a.clk.t)); });
