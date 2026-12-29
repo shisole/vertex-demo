@@ -8,11 +8,11 @@ function restore(a) {
     if (!s) return;
     if (s.d) s = { cur: 's', l: s.warm.l, bag: { s: { ...s, warm: s.warm.d } } }; // saved before Power Day existed
     for (const k in s.bag) { const c = s.bag[k].clk; if (c && c.t && c.a + (Date.now() - c.t) / 1000 > 10800) s.bag[k].clk = null; } // left running for over 3 hours
-    a.S.Warmup.state.l = s.l; a.bag = s.bag; a.load(s.cur, s.bag[s.cur]);
+    a.S.Warmup.state.l = s.l; a.sel = s.sel ?? 2; a.bag = s.bag; a.load(s.cur, s.bag[s.cur]);
   } catch (e) { a.bag = {}; a.load('s'); /* no storage, or a broken save: start fresh */ }
 }
 function save(a) {
-  try { localStorage.setItem(KEY, JSON.stringify({ cur: a.cur, l: a.S.Warmup.state.l, bag: { ...a.bag, [a.cur]: a.keep() } })); } catch (e) { /* private mode */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ cur: a.cur, sel: a.sel, l: a.S.Warmup.state.l, bag: { ...a.bag, [a.cur]: a.keep() } })); } catch (e) { /* private mode */ }
 }
 let lock = null;
 async function awake(on) { // keep the screen on while a session runs
