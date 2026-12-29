@@ -2,18 +2,17 @@
 const KEY = 'vertex-demo', $ = id => document.getElementById(id), apps = {};
 
 function restore(a) {
-  a.S.Project.state.n = [0, 0];
+  a.load('s');
   try {
-    const s = JSON.parse(localStorage.getItem(KEY));
+    let s = JSON.parse(localStorage.getItem(KEY));
     if (!s) return;
-    Object.assign(a, { d: s.d, saved: s.saved, felt: s.felt, day: s.day, clk: s.clk });
-    a.S.Warmup.state = s.warm; a.S.Exercise.st = s.st; Object.assign(a.S.Project.state, s.project);
-    if (a.el() > 10800) a.clk = null; // left running for over 3 hours
-  } catch (e) { /* no storage, or an old format: start fresh */ }
+    if (s.d) s = { cur: 's', l: s.warm.l, bag: { s: { ...s, warm: s.warm.d } } }; // saved before Power Day existed
+    for (const k in s.bag) { const c = s.bag[k].clk; if (c && c.t && c.a + (Date.now() - c.t) / 1000 > 10800) s.bag[k].clk = null; } // left running for over 3 hours
+    a.S.Warmup.state.l = s.l; a.bag = s.bag; a.load(s.cur, s.bag[s.cur]);
+  } catch (e) { a.bag = {}; a.load('s'); /* no storage, or a broken save: start fresh */ }
 }
 function save(a) {
-  const { n, t, g, route } = a.S.Project.state;
-  try { localStorage.setItem(KEY, JSON.stringify({ d: a.d, saved: a.saved, felt: a.felt, day: a.day, clk: a.clk, warm: a.S.Warmup.state, st: a.S.Exercise.st, project: { n, t, g, route } })); } catch (e) { /* private mode */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ cur: a.cur, l: a.S.Warmup.state.l, bag: { ...a.bag, [a.cur]: a.keep() } })); } catch (e) { /* private mode */ }
 }
 let lock = null;
 async function awake(on) { // keep the screen on while a session runs
